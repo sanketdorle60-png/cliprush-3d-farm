@@ -1,11 +1,22 @@
 name: Forza 3D Render Farm
-on: [workflow_dispatch]
+on:
+  workflow_dispatch:
+    inputs:
+      car_query:
+        description: 'Car model to fetch from Sketchfab'
+        required: true
+        default: 'BMW M5 F90'
 
 jobs:
   build_scene:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch 3D Car from Sketchfab
+        env:
+          SKETCHFAB_API_TOKEN: ${{ secrets.SKETCHFAB_API_TOKEN }}
+          CAR_QUERY: ${{ inputs.car_query }}
+        run: python3 fetch_car.py
       - name: Download Poly Haven 2K Sunset HDRI
         run: curl -sL "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/sunset_jhbcentral_2k.hdr" -o env.hdr
       - name: Install Blender 4.3
@@ -17,7 +28,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: scene-file
-          path: scene.blend
+          path: |
+            scene.blend
+            credit.txt
 
   render_chunks:
     needs: build_scene
@@ -66,6 +79,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: scene-file
+      - uses: actions/download-artifact@v4
+        with:
           pattern: frames-*
           path: all_frames
           merge-multiple: true
@@ -77,4 +93,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: forza-video
-          path: cliprush_forza_final.mp4
+          path: |
+            cliprush_forza_final.mp4
+            credit.txt

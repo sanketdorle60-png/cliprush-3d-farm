@@ -165,9 +165,10 @@ ground.data.materials.append(gmat)
 car_root = bpy.data.objects.new("CarRoot", None)
 scene.collection.objects.link(car_root)
 
-if os.path.exists("car.glb"):
+car_file = "car.glb" if os.path.exists("car.glb") else ("car_model/scene.gltf" if os.path.exists("car_model/scene.gltf") else None)
+if car_file:
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath="car.glb")
+    bpy.ops.import_scene.gltf(filepath=car_file)
     imported = [o for o in bpy.data.objects if o not in before]
     for o in imported:
         if o.parent is None:
