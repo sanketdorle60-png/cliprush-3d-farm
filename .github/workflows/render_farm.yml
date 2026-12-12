@@ -1,0 +1,80 @@
+name: Forza 3D Render Farm
+on: [workflow_dispatch]
+
+jobs:
+  build_scene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Poly Haven 2K Sunset HDRI
+        run: curl -sL "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/sunset_jhbcentral_2k.hdr" -o env.hdr
+      - name: Install Blender 4.3
+        run: |
+          wget -q https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
+          tar -xf blender-4.3.2-linux-x64.tar.xz
+      - name: Build Forza scene.blend
+        run: ./blender-4.3.2-linux-x64/blender --background --python build_car_scene.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scene-file
+          path: scene.blend
+
+  render_chunks:
+    needs: build_scene
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chunk: 1,  start: 1,   end: 8   }
+          - { chunk: 2,  start: 9,   end: 16  }
+          - { chunk: 3,  start: 17,  end: 24  }
+          - { chunk: 4,  start: 25,  end: 32  }
+          - { chunk: 5,  start: 33,  end: 40  }
+          - { chunk: 6,  start: 41,  end: 48  }
+          - { chunk: 7,  start: 49,  end: 56  }
+          - { chunk: 8,  start: 57,  end: 64  }
+          - { chunk: 9,  start: 65,  end: 72  }
+          - { chunk: 10, start: 73,  end: 80  }
+          - { chunk: 11, start: 81,  end: 88  }
+          - { chunk: 12, start: 89,  end: 96  }
+          - { chunk: 13, start: 97,  end: 104 }
+          - { chunk: 14, start: 105, end: 112 }
+          - { chunk: 15, start: 113, end: 120 }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scene-file
+      - name: Install Blender 4.3
+        run: |
+          wget -q https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
+          tar -xf blender-4.3.2-linux-x64.tar.xz
+      - name: Render Frames ${{ matrix.start }}-${{ matrix.end }}
+        run: |
+          mkdir -p frames
+          ./blender-4.3.2-linux-x64/blender --background scene.blend \
+            --render-output ./frames/frame_#### \
+            --render-frame ${{ matrix.start }}..${{ matrix.end }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: frames/*.png
+
+  stitch_video:
+    needs: render_chunks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: all_frames
+          merge-multiple: true
+      - name: Stitch 30fps MP4
+        run: |
+          ffmpeg -y -framerate 30 -i all_frames/frame_%04d.png \
+            -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p \
+            cliprush_forza_final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forza-video
+          path: cliprush_forza_final.mp4
