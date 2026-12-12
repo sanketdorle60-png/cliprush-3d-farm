@@ -18,12 +18,22 @@ jobs:
           CAR_QUERY: ${{ inputs.car_query }}
         run: python3 fetch_car.py
       - name: Download Poly Haven 2K Golden-Hour Sky HDRI
-        run: curl -sL "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloppenheim_06_puresky_2k.hdr" -o env.hdr
+        run: curl -fsSL --retry 5 "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloppenheim_06_puresky_2k.hdr" -o env.hdr
+      - name: Cache Blender 4.3
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: blender-4.3.2-linux-x64
+          key: blender-4.3.2-linux-x64
       - name: Install Blender 4.3
+        if: steps.cache-blender.outputs.cache-hit != 'true'
         run: |
-          sleep $((RANDOM % 12))
-          wget -q --tries=5 --waitretry=5 --retry-connrefused https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
-          tar -xf blender-4.3.2-linux-x64.tar.xz
+          curl -fSL --retry 5 --retry-delay 5 \
+            "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o blender.tar.xz || \
+          curl -fSL --retry 5 --retry-delay 5 \
+            "https://mirror.clarkson.edu/blender/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o blender.tar.xz
+          tar -xf blender.tar.xz
+          rm -f blender.tar.xz
       - name: Build Forza scene.blend
         run: ./blender-4.3.2-linux-x64/blender --background --python build_car_scene.py
       - uses: actions/upload-artifact@v4
@@ -59,11 +69,22 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: scene-file
-      - name: Install Blender 4.3
+      - name: Restore Cached Blender 4.3
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: blender-4.3.2-linux-x64
+          key: blender-4.3.2-linux-x64
+      - name: Fallback Install Blender 4.3
+        if: steps.cache-blender.outputs.cache-hit != 'true'
         run: |
           sleep $((RANDOM % 15))
-          wget -q --tries=5 --waitretry=5 --retry-connrefused https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz
-          tar -xf blender-4.3.2-linux-x64.tar.xz
+          curl -fSL --retry 5 --retry-delay 5 \
+            "https://mirror.clarkson.edu/blender/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o blender.tar.xz || \
+          curl -fSL --retry 5 --retry-delay 5 \
+            "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o blender.tar.xz
+          tar -xf blender.tar.xz
+          rm -f blender.tar.xz
       - name: Render Frames ${{ matrix.start }}-${{ matrix.end }}
         run: |
           mkdir -p frames
@@ -90,7 +111,6 @@ jobs:
       - name: Generate V8 Exhaust Audio & Stitch 30fps MP4
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          # Generate 4s twin-turbo V8 acceleration + wind rush audio track
           ffmpeg -y -f lavfi -i "aevalsrc='0.45*sin(2*PI*(65+95*t/4)*t)+0.30*sin(2*PI*(130+190*t/4)*t)+0.18*sin(2*PI*(195+285*t/4)*t)+0.12*(random(0)-0.5)':d=4:s=48000" \
             -af "lowpass=f=650,acompressor=threshold=-14dB:ratio=4,afade=t=in:ss=0:d=0.25,afade=t=out:st=3.6:d=0.4" \
             engine_v8.wav
