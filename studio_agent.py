@@ -33,9 +33,9 @@ def gen_img(p, out):
     errs = []
     eps = [
         ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
-         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 20, "seed": random.randint(1, 999999)}),
+         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 20}),
         ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b",
-         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 4, "seed": random.randint(1, 999999)}),
+         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 4}),
     ]
     for url, body in eps:
         try:
