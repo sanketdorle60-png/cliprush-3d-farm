@@ -4,14 +4,13 @@ from mathutils import Vector
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
-# Enable official & GitHub Blender addons natively in headless mode
+# Enable GitHub-cloned rigacar addon from ./addons/rigacar
 sys.path.insert(0, os.path.abspath("addons"))
-bpy.ops.preferences.addon_enable(module="ant_landscape")
 try:
     bpy.ops.preferences.addon_enable(module="rigacar")
     HAS_RIGACAR = True
 except Exception as e:
-    print("Rigacar fallback:", e)
+    print("Rigacar info:", e)
     HAS_RIGACAR = False
 
 # 1. CYCLES + AgX COLOR GRADE
@@ -162,31 +161,39 @@ for y in range(-20, 950, 16):
     add_strip(f"RefL_{y}", (-7.65, y, 0.62), (0.08, 0.25, 0.14), (1.0, 0.45, 0.05, 1), 0.0, 0.2, emit=4.0)
     add_strip(f"RefR_{y}", ( 7.65, y, 0.62), (0.08, 0.25, 0.14), (1.0, 0.45, 0.05, 1), 0.0, 0.2, emit=4.0)
 
-# 5. BUILT-IN A.N.T. LANDSCAPE CANYON TERRAIN
+# 5. SMOOTH PROCEDURAL DISPLACED CANYON TERRAIN (Native Blender 4.3)
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=140, y_subdivisions=140, size=1, location=(0, 520, -0.15))
+terrain = bpy.context.active_object
+terrain.name = "DesertTerrain"
+terrain.scale = (1400, 1400, 1)
+bpy.ops.object.transform_apply(scale=True)
+
+vg = terrain.vertex_groups.new(name="MountainMask")
+for v in terrain.data.vertices:
+    dist_x = max(0.0, abs(v.co.x) - 14.0) / 220.0
+    dist_y = max(0.0, v.co.y - 680.0) / 280.0
+    w = min(1.0, max(dist_x, dist_y))
+    if w > 0.001:
+        vg.add([v.index], w * w, 'REPLACE')
+
+tex = bpy.data.textures.new("RidgeTex", type='CLOUDS')
+tex.noise_scale = 85.0
+tex.noise_depth = 5
+disp = terrain.modifiers.new(name="Mountains", type='DISPLACE')
+disp.texture = tex
+disp.strength = 145.0
+disp.mid_level = 0.15
+disp.vertex_group = "MountainMask"
+
+bpy.ops.object.shade_smooth()
 tmat = bpy.data.materials.new("CanyonMat")
 tmat.use_nodes = True
 tb = tmat.node_tree.nodes["Principled BSDF"]
 tb.inputs['Base Color'].default_value = (0.11, 0.075, 0.048, 1)
 tb.inputs['Roughness'].default_value = 0.94
+terrain.data.materials.append(tmat)
 
-for name, loc in [("Mesa_L", (-140, 480, -2.0)), ("Mesa_R", (140, 480, -2.0)), ("Horizon_Mtn", (0, 920, -2.0))]:
-    bpy.ops.mesh.landscape_add(
-        ant_terrain_name=name,
-        subdivision_x=128,
-        subdivision_y=128,
-        mesh_size_x=240.0,
-        mesh_size_y=900.0,
-        noise_type='hetero_terrain',
-        noise_size=65.0,
-        height=95.0,
-        falloff='XY',
-        smooth_mesh=True
-    )
-    land = bpy.context.active_object
-    land.location = loc
-    land.data.materials.append(tmat)
-
-# 6. IMPORT CAR & ALIGN ALONG +Y HIGHWAY (NO RAW WHEEL-ORIGIN HACKS)
+# 6. IMPORT CAR & ALIGN ALONG +Y HIGHWAY
 car_root = bpy.data.objects.new("CarRoot", None)
 scene.collection.objects.link(car_root)
 
@@ -230,7 +237,6 @@ if car_file:
         car_max_y = max(c.y for c in coords)
         car_max_z = max(c.z for c in coords)
 
-        # Anchor headlights & taillights to exact measured car bounds
         for sx in (-0.72, 0.72):
             bpy.ops.object.light_add(type='SPOT', location=(sx, car_max_y + 0.05, car_max_z * 0.48))
             hl = bpy.context.active_object
@@ -295,4 +301,4 @@ cam.keyframe_insert(data_path="location", frame=120)
 
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath="scene.blend")
-print("✅ Saved pure repo-built Forza scene.blend")
+print("✅ Saved Forza scene.blend successfully")
