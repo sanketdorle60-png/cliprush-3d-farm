@@ -1,3 +1,9 @@
+import os, random
+q = os.environ.get("CAR_QUERY", "").strip()
+if not q or q == "AUTO":
+    cars = [l.strip() for l in open("cars.txt") if l.strip()]
+    os.environ["CAR_QUERY"] = random.choice(cars)
+
 import json, os, sys, urllib.parse, urllib.request, zipfile
 
 TOKEN = os.environ.get("SKETCHFAB_API_TOKEN", "").strip()
