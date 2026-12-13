@@ -23,6 +23,11 @@ jobs:
         run: python3 fetch_car.py
       - name: Download Poly Haven 2K Golden-Hour Sky HDRI
         run: curl -fsSL --retry 5 "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloppenheim_06_puresky_2k.hdr" -o env.hdr
+      - name: Fetch Poly Haven CC0 PBR Asphalt, 3D Rocks/Foliage & Rigacar
+        run: |
+          mkdir -p addons
+          git clone --depth 1 https://github.com/digicreatures/rigacar.git addons/rigacar || true
+          python3 fetch_assets.py
       - name: Cache Blender 4.3
         id: cache-blender
         uses: actions/cache@v4
