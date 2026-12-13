@@ -1,0 +1,29 @@
+name: ClipRush AI Studio (NVIDIA NIM)
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      car_query:
+        description: 'Car model (or AUTO to pick from cars.txt)'
+        required: true
+        default: 'BMW M5 F90 Competition'
+
+jobs:
+  produce_short:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Run Autonomous AI Studio (Brain + Eyes + Hands)
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CAR_QUERY: ${{ inputs.car_query || 'AUTO' }}
+        run: python3 studio_agent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cliprush-studio-video
+          path: cliprush_studio_final.mp4
