@@ -22,37 +22,32 @@ def chat(msgs):
 
 def valid(b): return len(b) > 10000 and (b[:2] == b"\xff\xd8" or b[:4] in (b"\x89PNG", b"RIFF"))
 
-def horde(p, out):
-    h = {"apikey": "0000000000", "Content-Type": "application/json", "Client-Agent": "cliprush:1.0", "User-Agent": "Mozilla/5.0"}
-    jid = json.loads(urllib.request.urlopen(urllib.request.Request("https://aihorde.net/api/v2/generate/async", data=json.dumps({"prompt": p[:500], "params": {"width": 576, "height": 1024, "steps": 20, "n": 1}, "nsfw": False, "r2": True}).encode(), headers=h), timeout=30).read())["id"]
-    for _ in range(36):
-        time.sleep(5)
-        st = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://aihorde.net/api/v2/generate/status/{jid}", headers=h), timeout=30).read())
-        if st.get("done") and st.get("generations"):
-            b = urllib.request.urlopen(urllib.request.Request(st["generations"][0]["img"], headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
-            if valid(b): open(out, "wb").write(b); return True
-    return False
+def extract_b64(res):
+    if "image" in res: return res["image"]
+    if "artifacts" in res: return res["artifacts"][0]["base64"]
+    if "data" in res: return res["data"][0].get("b64_json")
+    if "images" in res: return res["images"][0].get("image")
+    raise KeyError(f"Unknown keys: {list(res.keys())}")
 
 def gen_img(p, out):
     errs = []
-    for _ in range(2):
+    eps = [
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
+         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 20, "seed": random.randint(1, 999999)}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b",
+         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 4, "seed": random.randint(1, 999999)}),
+    ]
+    for url, body in eps:
         try:
-            r = urllib.request.Request("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b", data=json.dumps({"prompt": p, "width": 768, "height": 1344, "steps": 4, "seed": random.randint(1, 999999)}).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
-            res = json.loads(urllib.request.urlopen(r, timeout=90).read())
-            b = base64.b64decode(res.get("image") or res["artifacts"][0]["base64"])
+            r = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
+            res = json.loads(urllib.request.urlopen(r, timeout=150).read())
+            b = base64.b64decode(extract_b64(res))
             if valid(b): open(out, "wb").write(b); return
-        except Exception as e: errs.append(f"NIM:{e}"); time.sleep(3)
-    q = urllib.parse.quote(p[:400])
-    for m in ("flux", "turbo"):
-        for _ in range(2):
-            try:
-                b = urllib.request.urlopen(urllib.request.Request(f"https://image.pollinations.ai/prompt/{q}?width=768&height=1344&model={m}&nologo=true&seed={random.randint(1,999999)}", headers={"User-Agent": "Mozilla/5.0"}), timeout=90).read()
-                if valid(b): open(out, "wb").write(b); return
-            except Exception as e: errs.append(f"Poll-{m}:{e}"); time.sleep(4)
-    try:
-        if horde(p, out): return
-    except Exception as e: errs.append(f"Horde:{e}")
-    raise RuntimeError("All 4 image tiers failed: " + " | ".join(errs[-3:]))
+        except urllib.error.HTTPError as e:
+            errs.append(f"{url.split('/')[-1]} {e.code}: {e.read().decode()[:160]}")
+        except Exception as e:
+            errs.append(f"{url.split('/')[-1]}: {e}")
+    raise RuntimeError("NIM image failed:\n" + "\n".join(errs))
 
 def main():
     os.makedirs("work", exist_ok=True)
