@@ -41,8 +41,11 @@ def gen_img(p, out):
         try:
             r = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             res = json.loads(urllib.request.urlopen(r, timeout=150).read())
-            b = base64.b64decode(extract_b64(res))
+            raw_b64 = extract_b64(res)
+            if "," in raw_b64: raw_b64 = raw_b64.split(",", 1)[1]
+            b = base64.b64decode(raw_b64)
             if valid(b): open(out, "wb").write(b); return
+            errs.append(f"{url.split('/')[-1]} bad bytes len={len(b)} head={b[:12]!r}")
         except urllib.error.HTTPError as e:
             errs.append(f"{url.split('/')[-1]} {e.code}: {e.read().decode()[:160]}")
         except Exception as e:
