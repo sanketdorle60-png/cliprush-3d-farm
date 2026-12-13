@@ -1,10 +1,10 @@
-import os, json, re, glob, time, base64, asyncio, subprocess, urllib.request, urllib.error, edge_tts
+import os, json, re, glob, time, base64, asyncio, subprocess, urllib.request, urllib.parse, urllib.error, edge_tts
 
 K = os.environ.get("NVIDIA_API_KEY", "").strip()
 AGNES_K = os.environ.get("AGNES_API_KEY", "").strip()
 T = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 C = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-TOPIC = os.environ.get("TOPIC", "Chhatrapati Shivaji Maharaj at Pratapgad 1659").strip()
+TOPIC = os.environ.get("TOPIC", "Chhatrapati Shivaji Maharaj capturing Torna Fort in 1646").strip()
 VOICE = "en-US-ChristopherNeural"
 
 def tg(msg):
@@ -14,13 +14,61 @@ def tg(msg):
             urllib.request.urlopen(r, timeout=20)
         except: pass
 
-def chat(msgs):
+def chat(msgs, temp=0.4, max_tok=1800):
     for m in ("nvidia/nemotron-3-ultra-550b-a55b", "meta/llama-3.3-70b-instruct"):
         try:
-            r = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", data=json.dumps({"model": m, "messages": msgs, "temperature": 0.65, "max_tokens": 1600}).encode(), headers={"Authorization": f"Bearer {K}", "Content-Type": "application/json"})
+            r = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", data=json.dumps({"model": m, "messages": msgs, "temperature": temp, "max_tokens": max_tok}).encode(), headers={"Authorization": f"Bearer {K}", "Content-Type": "application/json"})
             return json.loads(urllib.request.urlopen(r, timeout=90).read())["choices"][0]["message"]["content"]
         except Exception as e: print(f"Chat {m}: {e}")
     raise RuntimeError("All chat models failed")
+
+def parse_json(raw):
+    m = re.search(r"\{.*\}", raw, re.S)
+    if not m: raise ValueError("No JSON found in LLM response")
+    return json.loads(m.group(0))
+
+def wiki_lookup(queries):
+    snippets = []
+    hdr = {"User-Agent": "ClipRushHistoryStudio/1.0 (automated historical research)"}
+    for q in queries[:4]:
+        try:
+            url = (
+                "https://en.wikipedia.org/w/api.php?action=query&generator=search"
+                f"&gsrsearch={urllib.parse.quote(q)}&gsrlimit=1&prop=extracts"
+                "&exchars=2400&explaintext=1&format=json"
+            )
+            data = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read())
+            pages = data.get("query", {}).get("pages", {})
+            for p in pages.values():
+                title = p.get("title", q)
+                ext = p.get("extract", "").strip()
+                if ext:
+                    snippets.append(f"=== SOURCE: {title} ===\n{ext}")
+        except Exception as e:
+            print(f"Wiki lookup skip ({q}): {e}")
+    return "\n\n".join(snippets)
+
+def autonomous_research(topic):
+    q_sys = (
+        "Extract 3 to 4 concise English encyclopedia search queries to verify the real historical timeline, "
+        "the real physical appearance/portraits of the central figure(s), and the real geography/architecture of the fort or location. "
+        'Return ONLY JSON: {"queries": ["query 1", "query 2", "query 3"]}'
+    )
+    q_plan = parse_json(chat([{"role": "system", "content": q_sys}, {"role": "user", "content": topic}], temp=0.1, max_tok=300))
+    archive_text = wiki_lookup(q_plan.get("queries", [topic]))
+
+    sys_r = (
+        "You are a rigorous historian and master 2D animated film art director. "
+        "Study the provided LIVE HISTORICAL ARCHIVE RECORDS carefully before answering. "
+        "Never invent facts, never confuse two different battles or forts, and never use generic cartoon cliches. "
+        "Return ONLY valid JSON with these exact keys:\n"
+        '1. "timeline_facts": exact year, age of the main figure at this event, exact sequence of real events, and true historical outcome.\n'
+        '2. "forbidden_mixups": specific myths or other battles/forts that must NOT be mixed into this story.\n'
+        '3. "character_visual_bible": a 55-75 word locked visual description derived from authentic historical portraits and contemporary accounts of the central figure at their exact age during this event. Must capture: authentic period headgear, royal garments, ornaments, weapons, facial structure, piercing calm eyes, radiant royal tej (inner glow and dignity), and commanding warrior aura.\n'
+        '4. "architecture_visual_bible": a 40-55 word locked visual description of the exact fort, palace, or terrain from the archive records—covering real stone type, cliff/mountain geometry, gates/bastions, banners, and dramatic natural lighting.'
+    )
+    user_r = f"TOPIC: {topic}\n\nLIVE HISTORICAL ARCHIVE RECORDS:\n{archive_text[:8500]}"
+    return parse_json(chat([{"role": "system", "content": sys_r}, {"role": "user", "content": user_r}], temp=0.15, max_tok=1600))
 
 def extract_bytes(obj):
     if isinstance(obj, str):
@@ -38,11 +86,18 @@ def extract_bytes(obj):
 
 def gen_img(p, out):
     url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
-    style = ", 2D flat vector cartoon illustration, bold black ink outlines, dramatic cinematic lighting, Maratha historical art style, vertical 9:16"
-    safe = "2D flat vector cartoon illustration of an ancient stone mountain fortress in India at sunrise with dramatic clouds, bold black ink outlines, vertical 9:16"
-    for prompt in (p[:1200] + style, safe):
+    style = (
+        ", masterwork 2D animated historical feature film frame, expressive sharp ink linework, "
+        "rich dramatic painterly lighting, golden rim-light illuminating royal tej and commanding aura, "
+        "strict historical accuracy, vertical 9:16"
+    )
+    safe = (
+        "masterwork 2D animated historical feature film frame of an ancient basalt mountain fortress "
+        "on dramatic misty cliffs at golden sunrise, expressive sharp ink linework, vertical 9:16"
+    )
+    for prompt in (p[:1400] + style, safe):
         try:
-            r = urllib.request.Request(url, data=json.dumps({"prompt": prompt, "width": 768, "height": 1280, "steps": 20}).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
+            r = urllib.request.Request(url, data=json.dumps({"prompt": prompt, "width": 768, "height": 1280, "steps": 24}).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             b = extract_bytes(json.loads(urllib.request.urlopen(r, timeout=150).read()))
             if len(b) > 10000: open(out, "wb").write(b); return
         except Exception as e: print("NIM retry:", e)
@@ -66,12 +121,12 @@ def probe_dur(path):
 
 def build_dynamic_vo(scenes):
     beats = [
-        ("+8%", "-3Hz"),  # Scene 0: fast scroll-stopping hook
-        ("+3%", "-5Hz"),  # Scene 1: setup
-        ("+3%", "-5Hz"),  # Scene 2: escalation
-        ("+4%", "-5Hz"),  # Scene 3: tension
-        ("+5%", "-4Hz"),  # Scene 4: climax
-        ("-4%", "-8Hz"),  # Scene 5: deep mic-drop twist ending
+        ("+8%", "-3Hz"),
+        ("+3%", "-5Hz"),
+        ("+3%", "-5Hz"),
+        ("+4%", "-5Hz"),
+        ("+5%", "-4Hz"),
+        ("-4%", "-8Hz"),
     ]
     all_words, durs, cursor = [], [], 0.0
     inputs, fparts = [], []
@@ -127,7 +182,7 @@ def get_bgm(out_mp3):
 def try_agnes_clip(prompt, out_mp4):
     if not AGNES_K: return False
     hdr = {"Authorization": f"Bearer {AGNES_K}", "Content-Type": "application/json"}
-    payload = {"model": "agnes-video-2.5-flash", "mode": "text", "prompt": prompt[:500] + ", 2D ink cartoon animation, 9:16", "seconds": "4", "size": "720P", "aspect_ratio": "9:16", "n": 1}
+    payload = {"model": "agnes-video-2.5-flash", "mode": "text", "prompt": prompt[:550] + ", cinematic 2D historical animation, 9:16", "seconds": "4", "size": "720P", "aspect_ratio": "9:16", "n": 1}
     res = None
     for _ in range(2):
         try:
@@ -157,20 +212,30 @@ def try_agnes_clip(prompt, out_mp4):
 
 def main():
     os.makedirs("work", exist_ok=True)
-    tg(f"⚔️ Shivaji Maharaj Short started:\n{TOPIC}")
+    tg(f"📜 Peeking into historical archives for:\n{TOPIC}")
+    dossier = autonomous_research(TOPIC)
+    char_bible = dossier.get("character_visual_bible", "").strip()
+    arch_bible = dossier.get("architecture_visual_bible", "").strip()
+
     sys_p = (
-        'Return ONLY valid JSON (no markdown): {"title":"5-word viral US YouTube Shorts title","stamp":"INDIA, YEAR_","scenes":[{"narration":"10-14 word punchy American English storytelling line","prompt":"safe family-friendly 2D cartoon scene description"}]}. '
-        'Write 6 connected scenes for a mainstream US audience. Scene 1 MUST start with an immediate 3-second shock hook with a number or bold claim. '
-        'Translate any Indian terms into clear visual context so a casual American viewer understands instantly. End Scene 6 with an unforgettable mic-drop twist. Avoid graphic violence words.'
+        'Return ONLY valid JSON: {"title":"5-word viral US YouTube Shorts title","stamp":"PLACE, YEAR_","scenes":[{"narration":"10-14 word punchy American English storytelling line","has_hero":true,"shot_type":"camera angle e.g. Hero low-angle close-up capturing radiant tej and commanding aura","action":"historically accurate visual action"}]}. '
+        'Write 6 connected scenes strictly faithful to TIMELINE FACTS and completely free of FORBIDDEN MIXUPS. '
+        'Scene 1 MUST start with an immediate 3-second scroll-stopping hook anchored in a real historical fact or number. '
+        'Scene 1 or 2 should include a powerful hero shot showing the subject\'s unmistakable face, royal attire, tej, and aura. '
+        'Translate cultural or military terms into clear visual context for a mainstream US viewer. End Scene 6 with an unforgettable true historical legacy. Avoid graphic gore words.'
     )
-    raw = chat([{"role": "system", "content": sys_p}, {"role": "user", "content": TOPIC}]).strip()
-    if "```" in raw: raw = raw.split("```")[1].replace("json", "", 1).strip()
-    plan = json.loads(raw)
+    user_p = (
+        f"TOPIC: {TOPIC}\n"
+        f"TIMELINE FACTS: {json.dumps(dossier.get('timeline_facts'))}\n"
+        f"FORBIDDEN MIXUPS: {json.dumps(dossier.get('forbidden_mixups'))}"
+    )
+    plan = parse_json(chat([{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}], temp=0.4))
     scenes = plan["scenes"][:6]
-    stamp = re.sub(r"[^A-Za-z0-9, _-]", "", plan.get("stamp", "INDIA, 1659_"))
+    stamp = re.sub(r"[^A-Za-z0-9, _-]", "", plan.get("stamp", "HISTORY_"))
     words, durs = build_dynamic_vo(scenes)
     total_dur = sum(durs)
     write_ass(words, "work/caps.ass")
+
     mots = [
         "zoompan=z='min(zoom+0.0028,1.24)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={fr}:s=1080x1920:fps=30",
         "zoompan=z='max(1.24-0.0028*on,1.0)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={fr}:s=1080x1920:fps=30",
@@ -180,10 +245,13 @@ def main():
     clips = []
     for i, (sc, dur) in enumerate(zip(scenes, durs)):
         img, mp4, raw_ag = f"work/s{i}.jpg", f"work/c{i}.mp4", f"work/ag{i}.mp4"
-        if try_agnes_clip(sc["prompt"], raw_ag):
+        shot = sc.get("shot_type", "Cinematic medium hero shot")
+        hero_block = f"CENTRAL HISTORICAL FIGURE (exact likeness, tej, and attire): {char_bible}. " if sc.get("has_hero", True) else ""
+        full_prompt = f"{shot}. {hero_block}ACTION: {sc.get('action', '')}. REAL ARCHITECTURE & SETTING: {arch_bible}"
+        if try_agnes_clip(full_prompt, raw_ag):
             subprocess.run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_ag, "-t", f"{dur:.2f}", "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=contrast=1.08:saturation=1.12,vignette=PI/5", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4], check=True)
         else:
-            gen_img(sc["prompt"], img)
+            gen_img(full_prompt, img)
             fr = max(30, int(dur * 30))
             vf = f"scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,{mots[i%4].format(fr=fr)},eq=contrast=1.08:saturation=1.12,vignette=PI/5"
             subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", vf, "-t", f"{dur:.2f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4], check=True)
@@ -197,7 +265,7 @@ def main():
         subprocess.run(["ffmpeg", "-y", "-i", "work/raw.mp4", "-i", "work/vo.mp3", "-stream_loop", "-1", "-i", bgm, "-vf", vf_final, "-filter_complex", af, "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "history_final.mp4"], check=True)
     else:
         subprocess.run(["ffmpeg", "-y", "-i", "work/raw.mp4", "-i", "work/vo.mp3", "-vf", vf_final, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "history_final.mp4"], check=True)
-    subprocess.run(["curl", "-sS", "-X", "POST", f"https://api.telegram.org/bot{T}/sendVideo", "-F", f"chat_id={C}", "-F", "video=@history_final.mp4", "-F", f"caption=⚔️ {plan.get('title', TOPIC)} #history #shorts #shivajimaharaj"], check=False)
+    subprocess.run(["curl", "-sS", "-X", "POST", f"https://api.telegram.org/bot{T}/sendVideo", "-F", f"chat_id={C}", "-F", "video=@history_final.mp4", "-F", f"caption=⚔️ {plan.get('title', TOPIC)} #history #shorts"], check=False)
 
 if __name__ == "__main__":
     try: main()
