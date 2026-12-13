@@ -88,12 +88,12 @@ def plan_storyboard(car):
 
 def generate_image(prompt, out_path):
     endpoints = [
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev",
-         {"prompt": prompt, "mode": "base", "cfg_scale": 3.5, "width": 768, "height": 1344, "steps": 28, "seed": random.randint(1, 999999)}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell",
-         {"prompt": prompt, "width": 768, "height": 1344, "steps": 4, "seed": random.randint(1, 999999)}),
-        ("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium",
-         {"prompt": prompt, "cfg_scale": 5, "aspect_ratio": "9:16", "steps": 30, "seed": random.randint(1, 999999)})
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
+         {"prompt": prompt, "cfg_scale": 3.5, "width": 768, "height": 1344, "steps": 28, "samples": 1}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b",
+         {"prompt": prompt, "width": 768, "height": 1344, "steps": 20}),
+        ("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-xl",
+         {"prompt": prompt, "cfg_scale": 5, "height": 1344, "width": 768, "steps": 25})
     ]
     for url, body in endpoints:
         try:
