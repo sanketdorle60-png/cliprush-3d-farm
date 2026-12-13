@@ -70,7 +70,7 @@ def main():
         subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", f"scale=1620:2880:force_original_aspect_ratio=increase,crop=1620:2880,{mots[i%3]},eq=contrast=1.08:saturation=1.12", "-t", "2.6", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4], check=True)
         clips.append(mp4)
     open("work/cat.txt", "w").writelines(f"file '{os.path.abspath(c)}'\n" for c in clips)
-    expr = "0.52*(2*frac((46+44*mod(t,2.6))*t)-1)+0.38*(2*frac((92+88*mod(t,2.6))*t)-1)+0.28*sin(2*PI*(31+29*mod(t,2.6))*t)"
+    expr = "0.45*sin(2*PI*(45+35*mod(t,2.6))*t)+0.35*sin(2*PI*(90+70*mod(t,2.6))*t)+0.20*sin(2*PI*(135+105*mod(t,2.6))*t)"
     subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"aevalsrc='{expr}':d=7.8:s=48000", "-af", "lowpass=f=480,highpass=f=32,aecho=0.6:0.4:45:0.25", "work/a.wav"], check=True)
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "work/cat.txt", "-i", "work/a.wav", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "cliprush_studio_final.mp4"], check=True)
     subprocess.run(["curl", "-sS", "-X", "POST", f"https://api.telegram.org/bot{T}/sendVideo", "-F", f"chat_id={C}", "-F", "video=@cliprush_studio_final.mp4", "-F", f"caption=🔥 {plan.get('title', CAR)} #forza #cliprush"], check=False)
