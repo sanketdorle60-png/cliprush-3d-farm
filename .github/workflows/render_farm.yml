@@ -6,6 +6,10 @@ on:
         description: 'Car model to fetch from Sketchfab'
         required: true
         default: 'BMW M5 F90'
+      preview_only:
+        description: 'Render 1 test frame first (true/false)'
+        required: true
+        default: 'true'
 
 jobs:
   build_scene:
@@ -36,14 +40,21 @@ jobs:
           rm -f blender.tar.xz
       - name: Build Forza scene.blend
         run: ./blender-4.3.2-linux-x64/blender --background --python build_car_scene.py
+      - name: Render Instant Preview Frame 45
+        if: inputs.preview_only == 'true'
+        run: |
+          ./blender-4.3.2-linux-x64/blender --background scene.blend \
+            --render-output ./preview_#### --render-frame 45
       - uses: actions/upload-artifact@v4
         with:
           name: scene-file
           path: |
             scene.blend
             credit.txt
+            preview_*.png
 
   render_chunks:
+    if: inputs.preview_only != 'true'
     needs: build_scene
     runs-on: ubuntu-latest
     strategy:
@@ -97,6 +108,7 @@ jobs:
           path: frames/*.png
 
   stitch_video:
+    if: inputs.preview_only != 'true'
     needs: render_chunks
     runs-on: ubuntu-latest
     steps:
@@ -108,11 +120,11 @@ jobs:
           pattern: frames-*
           path: all_frames
           merge-multiple: true
-      - name: Generate V8 Exhaust Audio & Stitch 30fps MP4
+      - name: Generate V8 Exhaust + Gearshift Audio & Stitch MP4
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          ffmpeg -y -f lavfi -i "aevalsrc='0.45*sin(2*PI*(65+95*t/4)*t)+0.30*sin(2*PI*(130+190*t/4)*t)+0.18*sin(2*PI*(195+285*t/4)*t)+0.12*(random(0)-0.5)':d=4:s=48000" \
-            -af "lowpass=f=650,acompressor=threshold=-14dB:ratio=4,afade=t=in:ss=0:d=0.25,afade=t=out:st=3.6:d=0.4" \
+          ffmpeg -y -f lavfi -i "aevalsrc='0.5*(2*frac((48+42*mod(t,1.8))*t)-1)+0.35*(2*frac((96+84*mod(t,1.8))*t)-1)+0.25*sin(2*PI*(32+28*mod(t,1.8))*t)+0.18*(random(0)-0.5)':d=4:s=48000" \
+            -af "lowpass=f=420,highpass=f=35,acompressor=threshold=-12dB:ratio=5,afade=t=in:ss=0:d=0.15,afade=t=out:st=3.7:d=0.3" \
             engine_v8.wav
           ffmpeg -y -framerate 30 -i all_frames/frame_%04d.png -i engine_v8.wav \
             -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p \
