@@ -22,12 +22,21 @@ def chat(msgs):
 
 def valid(b): return len(b) > 10000 and (b[:2] == b"\xff\xd8" or b[:4] in (b"\x89PNG", b"RIFF"))
 
-def extract_b64(res):
-    if "image" in res: return res["image"]
-    if "artifacts" in res: return res["artifacts"][0]["base64"]
-    if "data" in res: return res["data"][0].get("b64_json")
-    if "images" in res: return res["images"][0].get("image")
-    raise KeyError(f"Unknown keys: {list(res.keys())}")
+def extract_bytes(obj):
+    if isinstance(obj, str):
+        if obj.startswith("http"):
+            return urllib.request.urlopen(obj, timeout=60).read()
+        if len(obj) > 2000:
+            return base64.b64decode(obj.split(",", 1)[1] if "," in obj else obj)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            b = extract_bytes(v)
+            if b: return b
+    elif isinstance(obj, list):
+        for v in obj:
+            b = extract_bytes(v)
+            if b: return b
+    return b""
 
 def gen_img(p, out):
     errs = []
@@ -41,11 +50,9 @@ def gen_img(p, out):
         try:
             r = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             res = json.loads(urllib.request.urlopen(r, timeout=150).read())
-            raw_b64 = extract_b64(res)
-            if "," in raw_b64: raw_b64 = raw_b64.split(",", 1)[1]
-            b = base64.b64decode(raw_b64)
+            b = extract_bytes(res)
             if valid(b): open(out, "wb").write(b); return
-            errs.append(f"{url.split('/')[-1]} bad bytes len={len(b)} head={b[:12]!r}")
+            errs.append(f"{url.split('/')[-1]} json={json.dumps(res)[:220]}")
         except urllib.error.HTTPError as e:
             errs.append(f"{url.split('/')[-1]} {e.code}: {e.read().decode()[:160]}")
         except Exception as e:
