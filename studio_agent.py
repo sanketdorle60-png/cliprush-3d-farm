@@ -23,13 +23,13 @@ def chat(msgs):
 def valid(b): return len(b) > 10000 and (b[:2] == b"\xff\xd8" or b[:4] in (b"\x89PNG", b"RIFF"))
 
 def horde(p, out):
-    h = {"apikey": "0000000000", "Content-Type": "application/json", "Client-Agent": "cliprush:1.0"}
-    jid = json.loads(urllib.request.urlopen(urllib.request.Request("https://stablehorde.net/api/v2/generate/async", data=json.dumps({"prompt": p[:500], "params": {"width": 576, "height": 1024, "steps": 20, "n": 1}, "nsfw": False, "r2": True}).encode(), headers=h), timeout=30).read())["id"]
+    h = {"apikey": "0000000000", "Content-Type": "application/json", "Client-Agent": "cliprush:1.0", "User-Agent": "Mozilla/5.0"}
+    jid = json.loads(urllib.request.urlopen(urllib.request.Request("https://aihorde.net/api/v2/generate/async", data=json.dumps({"prompt": p[:500], "params": {"width": 576, "height": 1024, "steps": 20, "n": 1}, "nsfw": False, "r2": True}).encode(), headers=h), timeout=30).read())["id"]
     for _ in range(36):
         time.sleep(5)
-        st = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://stablehorde.net/api/v2/generate/status/{jid}", headers=h), timeout=30).read())
+        st = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://aihorde.net/api/v2/generate/status/{jid}", headers=h), timeout=30).read())
         if st.get("done") and st.get("generations"):
-            b = urllib.request.urlopen(st["generations"][0]["img"], timeout=60).read()
+            b = urllib.request.urlopen(urllib.request.Request(st["generations"][0]["img"], headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
             if valid(b): open(out, "wb").write(b); return True
     return False
 
@@ -49,7 +49,9 @@ def gen_img(p, out):
                 b = urllib.request.urlopen(urllib.request.Request(f"https://image.pollinations.ai/prompt/{q}?width=768&height=1344&model={m}&nologo=true&seed={random.randint(1,999999)}", headers={"User-Agent": "Mozilla/5.0"}), timeout=90).read()
                 if valid(b): open(out, "wb").write(b); return
             except Exception as e: errs.append(f"Poll-{m}:{e}"); time.sleep(4)
-    if horde(p, out): return
+    try:
+        if horde(p, out): return
+    except Exception as e: errs.append(f"Horde:{e}")
     raise RuntimeError("All 4 image tiers failed: " + " | ".join(errs[-3:]))
 
 def main():
