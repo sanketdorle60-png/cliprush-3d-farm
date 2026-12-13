@@ -39,24 +39,21 @@ def extract_bytes(obj):
     return b""
 
 def gen_img(p, out):
+    url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
+    safe_p = "Photorealistic dark metallic German luxury sports sedan speeding on a rain-soaked midnight city highway, wet asphalt reflections, glowing taillights, cinematic 8k automotive photography, vertical 9:16"
     errs = []
-    eps = [
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
-         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 20}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b",
-         {"prompt": p[:1800], "width": 768, "height": 1280, "steps": 4}),
-    ]
-    for url, body in eps:
+    for attempt_p in (p[:1500], safe_p):
         try:
+            body = {"prompt": attempt_p, "width": 768, "height": 1280, "steps": 20}
             r = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             res = json.loads(urllib.request.urlopen(r, timeout=150).read())
             b = extract_bytes(res)
-            if valid(b): open(out, "wb").write(b); return
-            errs.append(f"{url.split('/')[-1]} json={json.dumps(res)[:220]}")
-        except urllib.error.HTTPError as e:
-            errs.append(f"{url.split('/')[-1]} {e.code}: {e.read().decode()[:160]}")
+            if valid(b):
+                open(out, "wb").write(b)
+                return
+            errs.append(f"filtered: {json.dumps(res)[:160]}")
         except Exception as e:
-            errs.append(f"{url.split('/')[-1]}: {e}")
+            errs.append(str(e))
     raise RuntimeError("NIM image failed:\n" + "\n".join(errs))
 
 def main():
@@ -69,7 +66,7 @@ def main():
     clips = []
     for i, sp in enumerate(plan["shots"][:3]):
         img, mp4 = f"work/s{i}.jpg", f"work/c{i}.mp4"
-        gen_img(f"{sp}, photorealistic 8k Forza Horizon 5 automotive photography, Sony A7R IV, 9:16", img)
+        gen_img(f"{sp}, photorealistic 8k automotive photography, wet asphalt reflections, cinematic lighting, 35mm lens, vertical 9:16", img)
         subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", f"scale=1620:2880:force_original_aspect_ratio=increase,crop=1620:2880,{mots[i%3]},eq=contrast=1.08:saturation=1.12", "-t", "2.6", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4], check=True)
         clips.append(mp4)
     open("work/cat.txt", "w").writelines(f"file '{os.path.abspath(c)}'\n" for c in clips)
