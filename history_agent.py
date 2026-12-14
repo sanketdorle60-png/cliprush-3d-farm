@@ -25,24 +25,58 @@ def parse_json(raw):
         raise ValueError(f"No JSON found in: {cleaned[:160]}")
     return json.loads(m.group(0))
 
-def chat_json(msgs, temp=0.45, max_tok=1800):
-    models = ("meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct", "nvidia/nemotron-3-ultra-550b-a55b")
+def discover_nim_models():
+    try:
+        req = urllib.request.Request(
+            "https://integrate.api.nvidia.com/v1/models",
+            headers={"Authorization": f"Bearer {K}"},
+        )
+        data = json.loads(urllib.request.urlopen(req, timeout=20).read()).get("data", [])
+        skip = ("embed", "rerank", "guard", "flux", "sdxl", "whisper", "parakeet", "clip", "ocr", "cosmos", "vila")
+        found = []
+        for item in data:
+            mid = item.get("id", "")
+            low = mid.lower()
+            if mid and not any(s in low for s in skip) and any(k in low for k in ("nemotron", "qwen", "llama", "mistral", "deepseek", "gemma", "kimi")):
+                found.append(mid)
+        return found[:6]
+    except Exception:
+        return []
+
+def chat_json(msgs, temp=0.45, max_tok=4096):
+    pinned = [
+        "nvidia/nemotron-3-ultra-550b-a55b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+    ]
+    models = list(dict.fromkeys(pinned + discover_nim_models()))
+    last_err = "unknown"
     for m in models:
-        for use_rf in (True, False):
+        variants = [
+            {"model": m, "messages": msgs, "temperature": temp, "max_tokens": max(max_tok, 4096), "chat_template_kwargs": {"enable_thinking": False}},
+            {"model": m, "messages": msgs, "temperature": temp, "max_tokens": max(max_tok, 4096)},
+        ]
+        for body in variants:
             try:
-                body = {"model": m, "messages": msgs, "temperature": temp, "max_tokens": max_tok}
-                if use_rf and "nemotron" not in m:
-                    body["response_format"] = {"type": "json_object"}
                 req = urllib.request.Request(
                     "https://integrate.api.nvidia.com/v1/chat/completions",
                     data=json.dumps(body).encode(),
                     headers={"Authorization": f"Bearer {K}", "Content-Type": "application/json"},
                 )
-                raw = json.loads(urllib.request.urlopen(req, timeout=90).read())["choices"][0]["message"].get("content", "")
+                resp = json.loads(urllib.request.urlopen(req, timeout=110).read())
+                raw = resp["choices"][0]["message"].get("content", "")
                 return parse_json(raw)
+            except urllib.error.HTTPError as e:
+                last_err = f"HTTP {e.code} on {m}: {e.read().decode(errors='ignore')[:180]}"
+                print("Chat retry:", last_err)
+                if e.code in (429, 502, 503, 504):
+                    time.sleep(4)
+                elif e.code in (400, 404, 422):
+                    continue
             except Exception as e:
-                print(f"Chat {m} (rf={use_rf}): {e}")
-    raise RuntimeError("All chat models failed to return valid JSON")
+                last_err = f"{type(e).__name__} on {m}: {e}"
+                print("Chat retry:", last_err)
+    raise RuntimeError(f"All chat models failed ({last_err})")
 
 def wiki_lookup(queries):
     snippets = []
