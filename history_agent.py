@@ -127,42 +127,70 @@ def extract_bytes(obj):
                 return b
     return b""
 
+def clean_visual_prompt(text):
+    banned = r"\b(kill|killed|killing|slay|slain|murder|blood|bloody|stab|stabbed|corpse|dead|death|gore|rip|ripped|claws|assassinate|assassination)\b"
+    cleaned = re.sub(banned, "clash", text, flags=re.I)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
 def gen_img(visual_scene, out):
     style = (
         ", vibrant Indian 2D historical animation style, clean hand-drawn outlines with crisp cel shading, "
         "bright sunlit golden daylight and warm royal colors, lush green Sahyadri hills, fluttering saffron banners, "
-        "heroic epic storybook art, zero horror gloom, zero text or letters, vertical 9:16"
+        "heroic epic storybook art, zero text or letters, vertical 9:16"
     )
     safe = (
         "vibrant Indian 2D historical animation background of a majestic ancient stone mountain fortress in Maharashtra "
         "under bright golden morning sunlight with lush green hills and saffron banners, clean cel-shaded art, zero text, vertical 9:16"
     )
-    prompt = visual_scene[:360].strip() + style
-    attempts = [
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": prompt, "width": 768, "height": 1280, "steps": 24}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b", {"prompt": prompt, "width": 768, "height": 1280, "steps": 4}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": safe, "width": 768, "height": 1280, "steps": 20}),
+    prompt = clean_visual_prompt(visual_scene)[:340] + style
+    nim_attempts = [
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": prompt, "width": 768, "height": 1344, "steps": 24}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b", {"prompt": prompt, "width": 768, "height": 1344, "steps": 4}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {"prompt": prompt, "width": 768, "height": 1344, "steps": 4}),
+        ("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium", {"prompt": prompt, "aspect_ratio": "9:16", "mode": "text-to-image", "model": "sd3", "output_format": "jpeg", "steps": 28}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {"prompt": safe, "width": 768, "height": 1344, "steps": 4}),
     ]
     last_err = "unknown"
-    for idx, (url, payload) in enumerate(attempts):
+    for idx, (url, payload) in enumerate(nim_attempts):
         try:
             req = urllib.request.Request(
                 url,
                 data=json.dumps(payload).encode(),
                 headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"},
             )
-            b = extract_bytes(json.loads(urllib.request.urlopen(req, timeout=150).read()))
+            data = json.loads(urllib.request.urlopen(req, timeout=150).read())
+            b = extract_bytes(data)
             if len(b) > 10000:
                 open(out, "wb").write(b)
                 time.sleep(1.5)
                 return
+            last_err = f"Empty image on {url.split('/')[-1]}: {json.dumps(data)[:200]}"
+            print("NIM skip:", last_err)
         except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code}: {e.read().decode(errors='ignore')[:180]}"
-            time.sleep(4 * (idx + 1))
+            last_err = f"HTTP {e.code} on {url.split('/')[-1]}: {e.read().decode(errors='ignore')[:180]}"
+            print("NIM retry:", last_err)
+            if e.code in (429, 502, 503, 504):
+                time.sleep(4 * (idx + 1))
         except Exception as e:
-            last_err = str(e)
+            last_err = f"{type(e).__name__}: {e}"
+            print("NIM retry:", last_err)
+            time.sleep(2)
+
+    for p_try in (prompt, safe):
+        try:
+            seed = int(time.time() * 1000) % 999999
+            p_url = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(p_try)}?width=768&height=1344&model=flux&nologo=true&seed={seed}"
+            req = urllib.request.Request(p_url, headers={"User-Agent": "Mozilla/5.0"})
+            b = urllib.request.urlopen(req, timeout=90).read()
+            if len(b) > 10000:
+                open(out, "wb").write(b)
+                time.sleep(1.5)
+                return
+        except Exception as e:
+            last_err = f"Pollinations fallback: {e}"
             time.sleep(3)
-    raise RuntimeError(f"NIM image failed ({last_err})")
+
+    raise RuntimeError(f"All image endpoints failed ({last_err})")
 
 async def synth_beat(text, out_mp3, rate, pitch):
     try:
