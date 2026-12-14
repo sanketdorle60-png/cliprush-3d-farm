@@ -14,18 +14,27 @@ def tg(msg):
             urllib.request.urlopen(r, timeout=20)
         except: pass
 
-def chat(msgs, temp=0.45, max_tok=1800):
-    for m in ("nvidia/nemotron-3-ultra-550b-a55b", "meta/llama-3.3-70b-instruct"):
-        try:
-            r = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", data=json.dumps({"model": m, "messages": msgs, "temperature": temp, "max_tokens": max_tok}).encode(), headers={"Authorization": f"Bearer {K}", "Content-Type": "application/json"})
-            return json.loads(urllib.request.urlopen(r, timeout=90).read())["choices"][0]["message"]["content"]
-        except Exception as e: print(f"Chat {m}: {e}")
-    raise RuntimeError("All chat models failed")
-
 def parse_json(raw):
-    m = re.search(r"\{.*\}", raw, re.S)
-    if not m: raise ValueError("No JSON found in LLM response")
+    if not raw: raise ValueError("Empty LLM response")
+    cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
+    m = re.search(r"\{.*\}", cleaned, re.S)
+    if not m: raise ValueError(f"No JSON found in: {cleaned[:160]}")
     return json.loads(m.group(0))
+
+def chat_json(msgs, temp=0.45, max_tok=2048):
+    models = ("meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct", "nvidia/nemotron-3-ultra-550b-a55b")
+    for m in models:
+        for use_rf in (True, False):
+            try:
+                body = {"model": m, "messages": msgs, "temperature": temp, "max_tokens": max_tok}
+                if use_rf and "nemotron" not in m:
+                    body["response_format"] = {"type": "json_object"}
+                r = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {K}", "Content-Type": "application/json"})
+                raw = json.loads(urllib.request.urlopen(r, timeout=90).read())["choices"][0]["message"].get("content", "")
+                return parse_json(raw)
+            except Exception as e:
+                print(f"Chat {m} (rf={use_rf}): {e}")
+    raise RuntimeError("All chat models failed to return valid JSON")
 
 def wiki_lookup(queries):
     snippets = []
@@ -54,7 +63,7 @@ def autonomous_research(topic):
         "authentic historical portraits/appearance of the central warrior-king, and real geography/architecture of the fort or battlefield. "
         'Return ONLY JSON: {"queries": ["query 1", "query 2", "query 3"]}'
     )
-    q_plan = parse_json(chat([{"role": "system", "content": q_sys}, {"role": "user", "content": topic}], temp=0.1, max_tok=300))
+    q_plan = chat_json([{"role": "system", "content": q_sys}, {"role": "user", "content": topic}], temp=0.1, max_tok=300))
     archive_text = wiki_lookup(q_plan.get("queries", [topic]))
 
     sys_r = (
@@ -68,7 +77,7 @@ def autonomous_research(topic):
         '4. "architecture_visual_bible": a 40-55 word locked description of the real fort, palace, or mountain terrain from the archive records—weathered basalt stone ramparts, Sahyadri cliffs, saffron bhagwa banners, and dramatic golden torchlight/sunrise.'
     )
     user_r = f"TOPIC: {topic}\n\nLIVE HISTORICAL ARCHIVE RECORDS:\n{archive_text[:8500]}"
-    return parse_json(chat([{"role": "system", "content": sys_r}, {"role": "user", "content": user_r}], temp=0.15, max_tok=1600))
+    return chat_json([{"role": "system", "content": sys_r}, {"role": "user", "content": user_r}], temp=0.15, max_tok=1600))
 
 def extract_bytes(obj):
     if isinstance(obj, str):
@@ -98,7 +107,7 @@ def gen_img(p, out, seed=42):
     )
     for prompt in (p[:1400] + style, safe):
         try:
-            payload = {"prompt": prompt, "width": 768, "height": 1280, "steps": 38, "cfg_scale": 3.5, "seed": seed}
+            payload = {"prompt": prompt, "width": 768, "height": 1280, "steps": 28, "seed": seed}
             r = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             b = extract_bytes(json.loads(urllib.request.urlopen(r, timeout=150).read()))
             if len(b) > 10000: open(out, "wb").write(b); return
@@ -232,7 +241,7 @@ def main():
         f"TIMELINE FACTS: {json.dumps(dossier.get('timeline_facts'))}\n"
         f"FORBIDDEN MIXUPS: {json.dumps(dossier.get('forbidden_mixups'))}"
     )
-    plan = parse_json(chat([{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}], temp=0.5))
+    plan = chat_json([{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}], temp=0.5))
     scenes = plan["scenes"][:6]
     stamp = re.sub(r"[^A-Za-z0-9, _-]", "", plan.get("stamp", "HISTORY_"))
     words, durs = build_dynamic_vo(scenes)
