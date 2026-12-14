@@ -137,12 +137,24 @@ def clean_visual_prompt(text):
     cleaned = re.sub(banned, "royal march", text, flags=re.I)
     return re.sub(r"\s+", " ", cleaned).strip()
 
+def curl_json(url, payload=None, headers=None, timeout=45):
+    cmd = ["curl", "-sS", "-L", "--max-time", str(timeout)]
+    for k, v in (headers or {}).items():
+        cmd += ["-H", f"{k}: {v}"]
+    if payload is not None:
+        cmd += ["-X", "POST", "--data-raw", json.dumps(payload)]
+    cmd.append(url)
+    out = subprocess.check_output(cmd, stderr=subprocess.STDOUT).decode("utf-8", errors="ignore")
+    try:
+        return json.loads(out)
+    except Exception:
+        raise RuntimeError(f"Non-JSON response: {out[:180]}")
+
 def gen_img_horde(prompt, out):
     horde_key = os.environ.get("AI_HORDE_API_KEY", "").strip() or "0000000000"
     hdr = {
         "apikey": horde_key,
         "Client-Agent": "ClipRushHistoryStudio:1.0:sanket",
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
@@ -163,27 +175,31 @@ def gen_img_horde(prompt, out):
         "slow_workers": True,
         "r2": True,
     }
-    req = urllib.request.Request("https://aihorde.net/api/v2/generate/async", data=json.dumps(payload).encode(), headers=hdr)
-    res = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    res = curl_json("https://aihorde.net/api/v2/generate/async", payload=payload, headers=hdr, timeout=30)
     job_id = res.get("id")
     if not job_id:
-        raise RuntimeError(f"AI Horde submit failed: {res}")
+        raise RuntimeError(f"Horde submit: {res}")
 
     for _ in range(45):
         time.sleep(4)
-        chk = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://aihorde.net/api/v2/generate/check/{job_id}", headers=hdr), timeout=20).read())
+        chk = curl_json(f"https://aihorde.net/api/v2/generate/check/{job_id}", headers=hdr, timeout=20)
         if chk.get("faulted") or chk.get("is_possible") is False:
-            raise RuntimeError(f"AI Horde job faulted: {chk}")
+            raise RuntimeError(f"Horde faulted: {chk}")
         if chk.get("done"):
-            st = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://aihorde.net/api/v2/generate/status/{job_id}", headers=hdr), timeout=25).read())
+            st = curl_json(f"https://aihorde.net/api/v2/generate/status/{job_id}", headers=hdr, timeout=25)
             gens = st.get("generations") or []
-            if gens and gens[0].get("img"):
-                b = extract_bytes(gens[0]["img"])
+            img_ref = gens[0].get("img", "") if gens else ""
+            if img_ref.startswith("http"):
+                subprocess.run(["curl", "-sS", "-L", "--max-time", "60", "-o", out, img_ref], check=True)
+                if os.path.exists(out) and os.path.getsize(out) > 5000:
+                    return
+            elif img_ref:
+                b = extract_bytes(img_ref)
                 if len(b) > 5000:
                     open(out, "wb").write(b)
                     return
-            raise RuntimeError(f"AI Horde returned empty generation: {st}")
-    raise RuntimeError("AI Horde timed out after 180s")
+            raise RuntimeError(f"Horde empty output: {st}")
+    raise RuntimeError("Horde timed out after 180s")
 
 def gen_img(visual_scene, out):
     style = (
@@ -199,11 +215,9 @@ def gen_img(visual_scene, out):
     nim_url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
     nim_attempts = [
         {"prompt": prompt, "width": 768, "height": 1280, "steps": 24},
-        {"prompt": prompt, "width": 768, "height": 1280, "steps": 20},
-        {"prompt": safe, "width": 768, "height": 1280, "steps": 24},
         {"prompt": safe, "width": 768, "height": 1280, "steps": 20},
     ]
-    last_err = "unknown"
+    errors = []
     for idx, payload in enumerate(nim_attempts):
         try:
             req = urllib.request.Request(
@@ -217,23 +231,23 @@ def gen_img(visual_scene, out):
                 open(out, "wb").write(b)
                 time.sleep(2.0)
                 return
-            last_err = f"Empty image on flux-3-image-klein: {json.dumps(data)[:180]}"
+            errors.append(f"NIM empty: {json.dumps(data)[:120]}")
         except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code} on flux-3-image-klein: {e.read().decode(errors='ignore')[:160]}"
-            time.sleep(5 * (idx + 1))
+            errors.append(f"NIM HTTP {e.code}: {e.read().decode(errors='ignore')[:120]}")
+            time.sleep(4 * (idx + 1))
         except Exception as e:
-            last_err = f"{type(e).__name__}: {e}"
-            time.sleep(3)
+            errors.append(f"NIM {type(e).__name__}: {e}")
+            time.sleep(2)
 
     for p_try in (prompt, safe):
         try:
             gen_img_horde(p_try, out)
             return
         except Exception as e:
-            last_err = f"AI Horde: {e}"
+            errors.append(f"Horde: {e}")
             time.sleep(3)
 
-    raise RuntimeError(f"All image endpoints failed ({last_err})")
+    raise RuntimeError(" | ".join(errors[-3:]))
 
 async def synth_beat(text, out_mp3, rate, pitch):
     try:
