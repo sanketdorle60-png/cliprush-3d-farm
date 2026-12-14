@@ -63,7 +63,7 @@ def autonomous_research(topic):
         "authentic historical portraits/appearance of the central warrior-king, and real geography/architecture of the fort or battlefield. "
         'Return ONLY JSON: {"queries": ["query 1", "query 2", "query 3"]}'
     )
-    q_plan = chat_json([{"role": "system", "content": q_sys}, {"role": "user", "content": topic}], temp=0.1, max_tok=300))
+    q_plan = chat_json([{"role": "system", "content": q_sys}, {"role": "user", "content": topic}], temp=0.1, max_tok=300)
     archive_text = wiki_lookup(q_plan.get("queries", [topic]))
 
     sys_r = (
@@ -77,7 +77,7 @@ def autonomous_research(topic):
         '4. "architecture_visual_bible": a 40-55 word locked description of the real fort, palace, or mountain terrain from the archive records—weathered basalt stone ramparts, Sahyadri cliffs, saffron bhagwa banners, and dramatic golden torchlight/sunrise.'
     )
     user_r = f"TOPIC: {topic}\n\nLIVE HISTORICAL ARCHIVE RECORDS:\n{archive_text[:8500]}"
-    return chat_json([{"role": "system", "content": sys_r}, {"role": "user", "content": user_r}], temp=0.15, max_tok=1600))
+    return chat_json([{"role": "system", "content": sys_r}, {"role": "user", "content": user_r}], temp=0.15, max_tok=1600)
 
 def extract_bytes(obj):
     if isinstance(obj, str):
@@ -132,12 +132,12 @@ def probe_dur(path):
 
 def build_dynamic_vo(scenes):
     beats = [
-        ("+15%", "+1Hz", "+30%"),  # Scene 0: explosive, furious hook
-        ("+11%", "-1Hz", "+25%"),  # Scene 1: fierce defiance
-        ("+12%", "0Hz", "+25%"),   # Scene 2: rising wrath
-        ("+14%", "+1Hz", "+30%"),  # Scene 3: aggressive confrontation
-        ("+15%", "+2Hz", "+30%"),  # Scene 4: ferocious climax strike
-        ("+5%", "-5Hz", "+30%"),   # Scene 5: heavy, roaring prideful finale
+        ("+15%", "+1Hz", "+30%"),
+        ("+11%", "-1Hz", "+25%"),
+        ("+12%", "0Hz", "+25%"),
+        ("+14%", "+1Hz", "+30%"),
+        ("+15%", "+2Hz", "+30%"),
+        ("+5%", "-5Hz", "+30%"),
     ]
     all_words, durs, cursor = [], [], 0.0
     inputs, fparts = [], []
@@ -241,7 +241,7 @@ def main():
         f"TIMELINE FACTS: {json.dumps(dossier.get('timeline_facts'))}\n"
         f"FORBIDDEN MIXUPS: {json.dumps(dossier.get('forbidden_mixups'))}"
     )
-    plan = chat_json([{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}], temp=0.5))
+    plan = chat_json([{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}], temp=0.5)
     scenes = plan["scenes"][:6]
     stamp = re.sub(r"[^A-Za-z0-9, _-]", "", plan.get("stamp", "HISTORY_"))
     words, durs = build_dynamic_vo(scenes)
