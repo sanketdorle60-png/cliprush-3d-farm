@@ -94,7 +94,6 @@ def extract_bytes(obj):
     return b""
 
 def gen_img(p, out, seed=42):
-    url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
     style = (
         ", masterpiece classical oil painting and antique royal historical chronicle illustration from The Great Marathas diaries, "
         "rich textured brushwork, dramatic Rembrandt chiaroscuro lighting, warm antique parchment and saffron gold accents, "
@@ -105,14 +104,33 @@ def gen_img(p, out, seed=42):
         "masterpiece classical oil painting from The Great Marathas historical diaries showing an ancient Sahyadri basalt mountain fortress "
         "at dramatic golden sunrise with saffron banners, rich textured brushwork, vertical 9:16"
     )
-    for prompt in (p[:1400] + style, safe):
+    attempts = [
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": p[:1250] + style, "width": 768, "height": 1280, "steps": 24}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": p[:1250] + style, "width": 768, "height": 1280, "steps": 20}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b", {"prompt": p[:1250] + style, "width": 768, "height": 1280, "steps": 4}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": safe, "width": 768, "height": 1280, "steps": 20}),
+        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b", {"prompt": safe, "width": 768, "height": 1280, "steps": 4}),
+    ]
+    last_err = "unknown"
+    for idx, (url, payload) in enumerate(attempts):
         try:
-            payload = {"prompt": prompt, "width": 768, "height": 1280, "steps": 28, "seed": seed}
             r = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"})
             b = extract_bytes(json.loads(urllib.request.urlopen(r, timeout=150).read()))
-            if len(b) > 10000: open(out, "wb").write(b); return
-        except Exception as e: print("NIM retry:", e)
-    raise RuntimeError("NIM image failed")
+            if len(b) > 10000:
+                open(out, "wb").write(b)
+                time.sleep(1.5)
+                return
+            last_err = f"Image bytes too small ({len(b)})"
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="ignore")[:220]
+            last_err = f"HTTP {e.code} on {url.split('/')[-1]}: {body}"
+            print("NIM retry:", last_err)
+            time.sleep(5 * (idx + 1))
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+            print("NIM retry:", last_err)
+            time.sleep(4)
+    raise RuntimeError(f"NIM image failed ({last_err})")
 
 async def synth_beat(text, out_mp3, rate, pitch, volume="+25%"):
     try:
