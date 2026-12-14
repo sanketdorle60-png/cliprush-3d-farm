@@ -132,9 +132,10 @@ def clean_visual_prompt(text):
         r"\b(kill|killed|killing|slay|slain|murder|blood|bloody|stab|stabbed|corpse|"
         r"dead|death|gore|rip|ripped|claws|assassinate|assassination|battle|ambush|"
         r"attack|attacking|strike|striking|sword|swords|talwar|dagger|weapon|weapons|"
-        r"war|army|armies|clash|fight|fighting|enemy|enemies|slaughter|trap)\b"
+        r"war|army|armies|clash|fight|fighting|enemy|enemies|slaughter|trap|furious|"
+        r"fierce|wrath|revenge|destroying|destroy|invasion|invader|conquer|soldier|soldiers)\b"
     )
-    cleaned = re.sub(banned, "royal march", text, flags=re.I)
+    cleaned = re.sub(banned, "royal gathering", text, flags=re.I)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 def curl_json(url, payload=None, headers=None, timeout=45):
@@ -158,15 +159,17 @@ def gen_img_horde(prompt, out):
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
-    full_p = f"{prompt} ### blurry, distorted, dark horror, text, letters, watermark, signature, extra limbs, samurai"
+    full_p = f"{prompt} ### blurry, distorted, dark horror, text, letters, watermark, samurai"
     payload = {
-        "prompt": full_p[:900],
+        "prompt": full_p[:850],
         "params": {
-            "width": 512,
-            "height": 896,
-            "steps": 20,
+            "width": 384,
+            "height": 576,
+            "steps": 16,
             "cfg_scale": 7.0,
-            "sampler_name": "k_euler_a",
+            "sampler_name": "k_euler",
+            "karras": False,
+            "hires_fix": False,
             "n": 1,
         },
         "nsfw": False,
@@ -191,11 +194,11 @@ def gen_img_horde(prompt, out):
             img_ref = gens[0].get("img", "") if gens else ""
             if img_ref.startswith("http"):
                 subprocess.run(["curl", "-sS", "-L", "--max-time", "60", "-o", out, img_ref], check=True)
-                if os.path.exists(out) and os.path.getsize(out) > 5000:
+                if os.path.exists(out) and os.path.getsize(out) > 4000:
                     return
             elif img_ref:
                 b = extract_bytes(img_ref)
-                if len(b) > 5000:
+                if len(b) > 4000:
                     open(out, "wb").write(b)
                     return
             raise RuntimeError(f"Horde empty output: {st}")
@@ -203,43 +206,58 @@ def gen_img_horde(prompt, out):
 
 def gen_img(visual_scene, out):
     style = (
-        ", vibrant Indian 2D historical animation style, clean hand-drawn outlines with crisp cel shading, "
-        "bright sunlit golden daylight and warm royal colors, lush green Sahyadri hills, fluttering saffron banners, "
-        "heroic epic storybook art, zero text or letters, vertical 9:16"
+        ", vibrant South Asian 2D storybook animation style, crisp hand-drawn cel shading, "
+        "bright golden morning sunlight, warm royal colors, lush green hills, painterly background, clean borderless art"
     )
-    safe = (
-        "vibrant Indian 2D historical animation background of a majestic ancient stone mountain fortress in Maharashtra "
-        "under bright golden morning sunlight with lush green hills and saffron banners, clean cel-shaded art, zero text, vertical 9:16"
+    tier1 = clean_visual_prompt(visual_scene)[:320] + style
+    tier2 = (
+        "2D storybook animation scene of a noble historical prince in traditional orange turban and gold brocade tunic "
+        "standing proudly inside a grand sunlit stone palace courtyard overlooking green mountains, crisp cel shading, warm golden daylight"
     )
-    prompt = clean_visual_prompt(visual_scene)[:320] + style
-    nim_url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
+    tier3 = (
+        "2D animated storybook landscape of an ancient stone hilltop castle overlooking lush emerald green mountains "
+        "under a bright golden sunrise sky with fluttering orange silk flags, crisp cel shading, warm painterly art"
+    )
+
+    nim_k2 = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b"
+    nim_k3 = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
+    base_seed = int(time.time() * 1000) % 900000000
+
     nim_attempts = [
-        {"prompt": prompt, "width": 768, "height": 1280, "steps": 24},
-        {"prompt": safe, "width": 768, "height": 1280, "steps": 20},
+        (nim_k2, {"prompt": tier1, "width": 768, "height": 1280, "steps": 4, "seed": base_seed + 11}),
+        (nim_k3, {"prompt": tier1, "width": 768, "height": 1280, "steps": 24, "seed": base_seed + 29}),
+        (nim_k2, {"prompt": tier2, "width": 768, "height": 1280, "steps": 4, "seed": base_seed + 47}),
+        (nim_k3, {"prompt": tier3, "width": 768, "height": 1280, "steps": 20, "seed": base_seed + 71}),
+        (nim_k2, {"prompt": tier3, "width": 768, "height": 1280, "steps": 4, "seed": base_seed + 97}),
     ]
     errors = []
-    for idx, payload in enumerate(nim_attempts):
+    for idx, (url, payload) in enumerate(nim_attempts):
+        tag = url.split("/")[-1]
         try:
             req = urllib.request.Request(
-                nim_url,
+                url,
                 data=json.dumps(payload).encode(),
                 headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"},
             )
-            data = json.loads(urllib.request.urlopen(req, timeout=150).read())
+            data = json.loads(urllib.request.urlopen(req, timeout=120).read())
             b = extract_bytes(data)
             if len(b) > 10000:
                 open(out, "wb").write(b)
-                time.sleep(2.0)
+                time.sleep(1.5)
                 return
-            errors.append(f"NIM empty: {json.dumps(data)[:120]}")
+            errors.append(f"{tag}: {json.dumps(data)[:110]}")
+            print("NIM filtered/empty:", errors[-1])
         except urllib.error.HTTPError as e:
-            errors.append(f"NIM HTTP {e.code}: {e.read().decode(errors='ignore')[:120]}")
-            time.sleep(4 * (idx + 1))
+            errors.append(f"{tag} HTTP {e.code}: {e.read().decode(errors='ignore')[:110]}")
+            print("NIM error:", errors[-1])
+            if e.code in (429, 502, 503, 504):
+                time.sleep(3 * (idx + 1))
         except Exception as e:
-            errors.append(f"NIM {type(e).__name__}: {e}")
+            errors.append(f"{tag} {type(e).__name__}: {e}")
+            print("NIM error:", errors[-1])
             time.sleep(2)
 
-    for p_try in (prompt, safe):
+    for p_try in (tier1, tier3):
         try:
             gen_img_horde(p_try, out)
             return
@@ -247,7 +265,7 @@ def gen_img(visual_scene, out):
             errors.append(f"Horde: {e}")
             time.sleep(3)
 
-    raise RuntimeError(" | ".join(errors[-3:]))
+    raise RuntimeError(" | ".join(errors[-4:]))
 
 async def synth_beat(text, out_mp3, rate, pitch):
     try:
