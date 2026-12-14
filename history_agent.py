@@ -128,8 +128,13 @@ def extract_bytes(obj):
     return b""
 
 def clean_visual_prompt(text):
-    banned = r"\b(kill|killed|killing|slay|slain|murder|blood|bloody|stab|stabbed|corpse|dead|death|gore|rip|ripped|claws|assassinate|assassination)\b"
-    cleaned = re.sub(banned, "clash", text, flags=re.I)
+    banned = (
+        r"\b(kill|killed|killing|slay|slain|murder|blood|bloody|stab|stabbed|corpse|"
+        r"dead|death|gore|rip|ripped|claws|assassinate|assassination|battle|ambush|"
+        r"attack|attacking|strike|striking|sword|swords|talwar|dagger|weapon|weapons|"
+        r"war|army|armies|clash|fight|fighting|enemy|enemies|slaughter|trap)\b"
+    )
+    cleaned = re.sub(banned, "royal march", text, flags=re.I)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 def gen_img_horde(prompt, out):
@@ -137,15 +142,17 @@ def gen_img_horde(prompt, out):
     hdr = {
         "apikey": horde_key,
         "Client-Agent": "ClipRushHistoryStudio:1.0:sanket",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "application/json",
         "Content-Type": "application/json",
     }
-    full_p = f"{prompt} ### blurry, distorted, horror dark, text, letters, watermark, signature, extra limbs, samurai"
+    full_p = f"{prompt} ### blurry, distorted, dark horror, text, letters, watermark, signature, extra limbs, samurai"
     payload = {
-        "prompt": full_p[:950],
+        "prompt": full_p[:900],
         "params": {
             "width": 512,
             "height": 896,
-            "steps": 22,
+            "steps": 20,
             "cfg_scale": 7.0,
             "sampler_name": "k_euler_a",
             "n": 1,
@@ -188,18 +195,19 @@ def gen_img(visual_scene, out):
         "vibrant Indian 2D historical animation background of a majestic ancient stone mountain fortress in Maharashtra "
         "under bright golden morning sunlight with lush green hills and saffron banners, clean cel-shaded art, zero text, vertical 9:16"
     )
-    prompt = clean_visual_prompt(visual_scene)[:340] + style
+    prompt = clean_visual_prompt(visual_scene)[:320] + style
+    nim_url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein"
     nim_attempts = [
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": prompt, "width": 768, "height": 1280, "steps": 24}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.3-image-klein", {"prompt": prompt, "width": 768, "height": 1280, "steps": 24}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev", {"prompt": prompt, "width": 768, "height": 1280, "steps": 25}),
-        ("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein", {"prompt": safe, "width": 768, "height": 1280, "steps": 20}),
+        {"prompt": prompt, "width": 768, "height": 1280, "steps": 24},
+        {"prompt": prompt, "width": 768, "height": 1280, "steps": 20},
+        {"prompt": safe, "width": 768, "height": 1280, "steps": 24},
+        {"prompt": safe, "width": 768, "height": 1280, "steps": 20},
     ]
     last_err = "unknown"
-    for idx, (url, payload) in enumerate(nim_attempts):
+    for idx, payload in enumerate(nim_attempts):
         try:
             req = urllib.request.Request(
-                url,
+                nim_url,
                 data=json.dumps(payload).encode(),
                 headers={"Authorization": f"Bearer {K}", "Accept": "application/json", "Content-Type": "application/json"},
             )
@@ -207,16 +215,15 @@ def gen_img(visual_scene, out):
             b = extract_bytes(data)
             if len(b) > 10000:
                 open(out, "wb").write(b)
-                time.sleep(1.5)
+                time.sleep(2.0)
                 return
-            last_err = f"Empty image on {url.split('/')[-1]}: {json.dumps(data)[:180]}"
+            last_err = f"Empty image on flux-3-image-klein: {json.dumps(data)[:180]}"
         except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code} on {url.split('/')[-1]}: {e.read().decode(errors='ignore')[:160]}"
-            if e.code in (429, 502, 503, 504):
-                time.sleep(4 * (idx + 1))
+            last_err = f"HTTP {e.code} on flux-3-image-klein: {e.read().decode(errors='ignore')[:160]}"
+            time.sleep(5 * (idx + 1))
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
-            time.sleep(2)
+            time.sleep(3)
 
     for p_try in (prompt, safe):
         try:
