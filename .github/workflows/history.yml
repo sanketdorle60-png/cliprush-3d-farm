@@ -3,9 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       topic:
-        description: 'History topic'
+        description: "Topic for the Short"
         required: true
-        default: 'Napoleon at the Battle of Eylau 1807'
+        default: "Chhatrapati Shivaji Maharaj at the Battle of Pratapgad in 1659"
+      theme:
+        description: "Visual accent: history (obsidian+saffron) or mono (obsidian+white)"
+        required: false
+        default: "history"
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,15 +17,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - name: Install tools
+          python-version: "3.11"
+      - name: Install dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install edge-tts
-      - name: Run History Studio
+          pip install edge-tts playwright
+          playwright install --with-deps chromium
+      - name: Run Coded Motion Studio
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TOPIC: ${{ github.event.inputs.topic }}
+          THEME: ${{ github.event.inputs.theme }}
         run: python3 history_agent.py

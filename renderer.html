@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; padding: 0; background: #050505; overflow: hidden; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const W = 1080, H = 1920;
+let DATA = null;
+let ACCENT = "#F59E0B", ACCENT_RGB = "245,158,11";
+const DUST = Array.from({length: 48}, (_, i) => ({
+  x: ((i * 197.3) % 1080),
+  y: ((i * 311.7) % 1920),
+  r: 1.2 + (i % 4) * 0.7,
+  sp: 14 + (i % 7) * 5,
+  ph: i * 1.13
+}));
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOutExpo = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(x, 0, 1));
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1, t = clamp(x, 0, 1);
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+
+window.initStory = (data) => {
+  DATA = data;
+  if ((data.theme || "history") === "mono") {
+    ACCENT = "#FFFFFF"; ACCENT_RGB = "255,255,255";
+  } else {
+    ACCENT = "#F59E0B"; ACCENT_RGB = "245,158,11";
+  }
+};
+
+function drawPerson(x, y, s, color, glow = 0, glowCol = ACCENT) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = color;
+  if (glow > 0) { ctx.shadowColor = glowCol; ctx.shadowBlur = glow; }
+  ctx.beginPath();
+  ctx.arc(0, -68, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-26, -42);
+  ctx.quadraticCurveTo(0, -50, 26, -42);
+  ctx.quadraticCurveTo(32, -38, 30, 8);
+  ctx.lineTo(18, 12);
+  ctx.lineTo(14, 72);
+  ctx.lineTo(4, 72);
+  ctx.lineTo(0, 22);
+  ctx.lineTo(-4, 72);
+  ctx.lineTo(-14, 72);
+  ctx.lineTo(-18, 12);
+  ctx.lineTo(-30, 8);
+  ctx.quadraticCurveTo(-32, -38, -26, -42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPill(text, x, y, alpha, scale = 1) {
+  if (!text) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.font = "800 30px 'Inter', 'DejaVu Sans', sans-serif";
+  const tw = ctx.measureText(text.toUpperCase()).width;
+  const pw = tw + 56, ph = 58, r = 29;
+  ctx.shadowColor = `rgba(${ACCENT_RGB},0.35)`;
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.roundRect(-pw/2, -ph/2, pw, ph, r);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#050505";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text.toUpperCase(), 0, 2);
+  ctx.restore();
+}
+
+function drawBackdrop(t) {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
+  // Subtle dot-matrix grid
+  const step = 46, ox = (t * 6) % step, oy = (t * 4) % step;
+  ctx.fillStyle = "rgba(255,255,255,0.075)";
+  for (let gx = ox; gx < W; gx += step) {
+    for (let gy = oy; gy < H; gy += step) {
+      ctx.fillRect(gx, gy, 2.2, 2.2);
+    }
+  }
+  // Volumetric overhead spotlight cone
+  const cone = ctx.createRadialGradient(W/2, -40, 20, W/2, 520, 980);
+  cone.addColorStop(0, `rgba(${ACCENT_RGB},0.22)`);
+  cone.addColorStop(0.35, "rgba(255,255,255,0.07)");
+  cone.addColorStop(1, "rgba(5,5,5,0)");
+  ctx.fillStyle = cone;
+  ctx.beginPath();
+  ctx.moveTo(W/2 - 140, 0);
+  ctx.lineTo(W/2 + 140, 0);
+  ctx.lineTo(W + 180, 1450);
+  ctx.lineTo(-180, 1450);
+  ctx.closePath();
+  ctx.fill();
+  // Floating ambient particles
+  for (const d of DUST) {
+    const py = (d.y - t * d.sp) % H;
+    const y = py < 0 ? py + H : py;
+    const x = d.x + Math.sin(t * 0.9 + d.ph) * 18;
+    ctx.fillStyle = `rgba(${ACCENT_RGB},${0.16 + 0.14 * Math.sin(t * 2 + d.ph)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPrimitive(sc, lt, dur, t) {
+  const e = easeOutExpo(lt / 0.85);
+  const e2 = easeOutExpo((lt - 0.35) / 0.85);
+  const labels = sc.labels || ["TERRAIN", "INTEL", "SPEED"];
+  const prim = sc.primitive || "spotlight_lone";
+  const cx = W / 2, cy = 890;
+
+  if (prim === "crowd_split") {
+    const split = e2 * 135;
+    for (let row = -1; row <= 1; row++) {
+      for (let col = -3; col <= 3; col++) {
+        if (row === 0 && col === 0) continue;
+        const dir = col < 0 ? -1 : (col > 0 ? 1 : (row < 0 ? -0.5 : 0.5));
+        const px = cx + col * 105 + dir * split;
+        const py = cy + row * 125 + (1 - e) * 40;
+        const fade = clamp(0.42 - e2 * 0.24, 0.12, 0.42);
+        drawPerson(px, py, 0.72, `rgba(255,255,255,${fade})`);
+      }
+    }
+    ctx.save();
+    ctx.strokeStyle = `rgba(${ACCENT_RGB},${0.55 * e2})`;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 130 * e2, t * 0.6, t * 0.6 + Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    drawPerson(cx, cy + (1 - e) * 60, 0.85 + 0.48 * e2, "#FFFFFF", 32 * e2, ACCENT);
+  }
+  else if (prim === "spotlight_lone") {
+    const beam = ctx.createLinearGradient(cx, 260, cx, cy + 220);
+    beam.addColorStop(0, `rgba(${ACCENT_RGB},${0.26 * e})`);
+    beam.addColorStop(1, "rgba(5,5,5,0)");
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(cx - 50, 260); ctx.lineTo(cx + 50, 260);
+    ctx.lineTo(cx + 260, cy + 210); ctx.lineTo(cx - 260, cy + 210);
+    ctx.closePath(); ctx.fill();
+    [165, 245, 320].forEach((r, idx) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((idx % 2 === 0 ? 1 : -1) * t * (0.25 + idx * 0.12));
+      ctx.strokeStyle = idx === 0 ? `rgba(${ACCENT_RGB},0.65)` : "rgba(255,255,255,0.18)";
+      ctx.lineWidth = idx === 0 ? 3 : 2;
+      ctx.setLineDash(idx === 1 ? [14, 14] : [6, 12]);
+      ctx.beginPath(); ctx.arc(0, 0, r * e, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    });
+    drawPerson(cx, cy + 10, 1.45 * easeOutBack(lt / 0.7), "#FFFFFF", 36, ACCENT);
+    const pts = [[-295, -170], [295, -150], [0, 295]];
+    labels.slice(0, 3).forEach((lb, i) => {
+      const a = easeOutExpo((lt - 0.35 - i * 0.18) / 0.5);
+      const [dx, dy] = pts[i];
+      ctx.save(); ctx.globalAlpha = a;
+      ctx.font = "700 24px 'JetBrains Mono', monospace";
+      ctx.fillStyle = i === 0 ? ACCENT : "#E5E7EB";
+      ctx.textAlign = "center";
+      ctx.fillText(String(lb).toUpperCase(), cx + dx, cy + dy);
+      ctx.restore();
+    });
+  }
+  else if (prim === "venn_stack") {
+    const spread = 245 - e * 125;
+    const angles = [-Math.PI/2, Math.PI/6, 5*Math.PI/6];
+    angles.forEach((ang, i) => {
+      const x = cx + Math.cos(ang + t * 0.12) * spread;
+      const y = cy + Math.sin(ang + t * 0.12) * spread;
+      ctx.save();
+      ctx.fillStyle = i === 0 ? `rgba(${ACCENT_RGB},0.14)` : "rgba(255,255,255,0.08)";
+      ctx.strokeStyle = i === 0 ? ACCENT : "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 3;
+      ctx.shadowColor = i === 0 ? ACCENT : "#FFFFFF";
+      ctx.shadowBlur = 18;
+      ctx.beginPath(); ctx.arc(x, y, 185 * e, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 27px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      const lx = cx + Math.cos(ang + t * 0.12) * (spread + 82);
+      const ly = cy + Math.sin(ang + t * 0.12) * (spread + 82);
+      ctx.fillText(String(labels[i] || "").toUpperCase(), lx, ly);
+      ctx.restore();
+    });
+    ctx.save();
+    ctx.globalAlpha = e2;
+    ctx.fillStyle = ACCENT;
+    ctx.shadowColor = ACCENT; ctx.shadowBlur = 35;
+    ctx.beginPath(); ctx.arc(cx, cy, 42 * e2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  else if (prim === "tactical_funnel") {
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(150, 620); ctx.lineTo(420, 960); ctx.lineTo(150, 1180);
+    ctx.moveTo(930, 620); ctx.lineTo(660, 960); ctx.lineTo(930, 1180);
+    ctx.stroke();
+    // Enemy mass funneling down center
+    for (let i = 0; i < 24; i++) {
+      const col = (i % 4) - 1.5, row = Math.floor(i / 4);
+      const prog = clamp((lt * 0.55) - row * 0.05, 0, 1);
+      const x = cx + col * (55 - prog * 18);
+      const y = 630 + row * 48 + prog * 180;
+      ctx.fillStyle = "rgba(255,255,255,0.34)";
+      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill();
+    }
+    // Glowing flanking arcs closing the trap
+    ctx.strokeStyle = ACCENT; ctx.lineWidth = 7;
+    ctx.shadowColor = ACCENT; ctx.shadowBlur = 24;
+    ctx.beginPath();
+    ctx.arc(cx - 210, cy + 40, 210, -0.9, -0.9 + 1.8 * e2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 210, cy + 40, 210, Math.PI + 0.9 - 1.8 * e2, Math.PI + 0.9);
+    ctx.stroke();
+    if (lt > 0.7) {
+      const rr = easeOutExpo((lt - 0.7) / 0.8) * 165;
+      ctx.strokeStyle = `rgba(${ACCENT_RGB},${1 - rr/185})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(cx, cy + 40, rr, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    ctx.font = "700 24px 'JetBrains Mono', monospace";
+    ctx.fillStyle = ACCENT; ctx.textAlign = "center";
+    ctx.fillText(String(labels[0] || "FLANK").toUpperCase(), 210, 740);
+    ctx.fillText(String(labels[1] || "AMBUSH").toUpperCase(), 870, 740);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(String(labels[2] || "TRAP LOCKED").toUpperCase(), cx, 1140);
+    ctx.restore();
+  }
+  else if (prim === "tension_clash") {
+    const gap = 280 - e * 145;
+    drawPerson(cx - gap, cy + 15, 1.25, "rgba(255,255,255,0.38)");
+    drawPerson(cx + gap, cy + 15, 1.38, "#FFFFFF", 34 * e, ACCENT);
+    ctx.save();
+    if (lt > 0.45) {
+      const imp = easeOutExpo((lt - 0.45) / 0.7);
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 5 * (1 - imp * 0.5);
+      ctx.shadowColor = ACCENT; ctx.shadowBlur = 28;
+      ctx.beginPath(); ctx.arc(cx, cy - 10, 45 + imp * 230, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy - 220 * imp); ctx.lineTo(cx, cy + 220 * imp); ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    ctx.font = "700 25px 'JetBrains Mono', monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fillText(String(labels[0] || "FORCE").toUpperCase(), cx - gap, cy + 165);
+    ctx.fillStyle = ACCENT;
+    ctx.fillText(String(labels[1] || "STRATEGY").toUpperCase(), cx + gap, cy + 165);
+    ctx.restore();
+  }
+  else { // ascend_beam
+    const steps = 5;
+    for (let i = 0; i < steps; i++) {
+      const se = easeOutExpo((lt - i * 0.1) / 0.55);
+      const sx = 220 + i * 130, sy = 1130 - i * 95;
+      ctx.save();
+      ctx.fillStyle = i === steps - 1 ? ACCENT : `rgba(255,255,255,${0.18 + i * 0.14})`;
+      if (i === steps - 1) { ctx.shadowColor = ACCENT; ctx.shadowBlur = 26; }
+      ctx.fillRect(sx, sy + (1 - se) * 40, 120, 16);
+      ctx.restore();
+    }
+    const climb = easeOutExpo(lt / 1.15);
+    const px = 280 + climb * 520, py = 1055 - climb * 380;
+    drawPerson(px, py, 1.28, "#FFFFFF", 34, ACCENT);
+    ctx.save();
+    ctx.font = "700 25px 'JetBrains Mono', monospace";
+    ctx.fillStyle = ACCENT; ctx.textAlign = "center";
+    ctx.fillText(String(labels[2] || "LEGACY").toUpperCase(), 800, 560);
+    ctx.restore();
+  }
+}
+
+function drawCaptions(t) {
+  const words = DATA.words || [];
+  let activeIdx = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (t >= words[i].s && t <= words[i].e + 0.12) activeIdx = i;
+  }
+  if (activeIdx < 0) return;
+  const grpStart = Math.floor(activeIdx / 3) * 3;
+  const grp = words.slice(grpStart, grpStart + 3);
+  ctx.save();
+  ctx.font = "900 62px 'Inter', 'DejaVu Sans', sans-serif";
+  ctx.textBaseline = "middle";
+  const gap = 22;
+  const widths = grp.map(w => ctx.measureText(w.w.toUpperCase()).width);
+  const totalW = widths.reduce((a, b) => a + b, 0) + gap * (grp.length - 1);
+  let x = (W - totalW) / 2;
+  const y = 1545;
+  grp.forEach((w, idx) => {
+    const isAct = (grpStart + idx) === activeIdx;
+    ctx.fillStyle = isAct ? ACCENT : "rgba(255,255,255,0.88)";
+    ctx.shadowColor = isAct ? ACCENT : "rgba(0,0,0,0.9)";
+    ctx.shadowBlur = isAct ? 26 : 10;
+    ctx.fillText(w.w.toUpperCase(), x, y + (isAct ? -4 : 0));
+    x += widths[idx] + gap;
+  });
+  ctx.restore();
+}
+
+window.renderFrame = (t) => {
+  drawBackdrop(t);
+  const scenes = DATA.scenes || [];
+  let sc = scenes[scenes.length - 1];
+  for (const s of scenes) { if (t >= s.start && t < s.end) { sc = s; break; } }
+  const lt = Math.max(0, t - sc.start);
+  const dur = Math.max(0.5, sc.end - sc.start);
+  const fadeIn = clamp(lt / 0.25, 0, 1);
+  const fadeOut = clamp((dur - lt) / 0.22, 0, 1);
+  const alpha = Math.min(fadeIn, fadeOut);
+
+  // Top stamp
+  ctx.save();
+  ctx.font = "700 24px 'JetBrains Mono', monospace";
+  ctx.fillStyle = "rgba(255,255,255,0.48)";
+  ctx.textAlign = "center";
+  ctx.fillText((DATA.stamp || "").toUpperCase(), W/2, 145);
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  drawPill(sc.pill, W/2, 245, alpha, 0.85 + 0.15 * easeOutBack(lt / 0.45));
+
+  // Main headline
+  if (sc.headline) {
+    ctx.save();
+    ctx.font = "900 72px 'Inter', 'DejaVu Sans', sans-serif";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.shadowColor = "rgba(255,255,255,0.22)";
+    ctx.shadowBlur = 18;
+    ctx.fillText(sc.headline.toUpperCase(), W/2, 375 + (1 - easeOutExpo(lt / 0.5)) * 22);
+    ctx.restore();
+  }
+
+  drawPrimitive(sc, lt, dur, t);
+
+  // Big metric callout below visual
+  if (sc.metric) {
+    ctx.save();
+    ctx.font = "800 54px 'JetBrains Mono', monospace";
+    ctx.fillStyle = ACCENT;
+    ctx.textAlign = "center";
+    ctx.shadowColor = ACCENT;
+    ctx.shadowBlur = 22;
+    ctx.fillText(String(sc.metric).toUpperCase(), W/2, 1345 + (1 - easeOutExpo((lt - 0.2) / 0.6)) * 18);
+    ctx.restore();
+  }
+
+  // Bottom micro-label
+  if (sc.footer) {
+    ctx.save();
+    ctx.font = "600 23px 'JetBrains Mono', monospace";
+    ctx.fillStyle = "rgba(255,255,255,0.42)";
+    ctx.textAlign = "center";
+    ctx.fillText(sc.footer.toUpperCase(), W/2, 1795);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  drawCaptions(t);
+  return canvas.toDataURL("image/jpeg", 0.94);
+};
+</script>
+</body>
+</html>
